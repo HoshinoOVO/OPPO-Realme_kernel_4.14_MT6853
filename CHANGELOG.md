@@ -7,18 +7,23 @@
 
 ## 最近更新
 
-### 🔁 SUSFS 策略调整：遵循上游 sanba0519
+### ⬆️ SUSFS 升级到 v2.4.0（仓库内 vendored，OPPO 树适配）
 
-SUSFS 补丁不再在本仓库内维护，回归上游模式：
+sanba0519 上游 `main` 仍为 v2.3.0，而 momo54181 的 `kernel-main` 已合入
+SUSFS **v2.4.0（NON-GKI）**。本 fork 以其 `abe067797 "Patch Susfs-V2.4.0"`
+提交为基底生成适配补丁并落回仓库内：
 
-- **撤回 vendored 2.3.0 适配版**（revert `469ee5bb6`、`05045d952`、`a7cb1dd9a`）
-  - 删除仓库内 `Patches/susfs_patch_to_4.14.patch`
-  - workflow 的 SUSFS 段恢复为上游原始逻辑
-- **SUSFS 补丁来源**：CI 开启 SUSFS 开关时实时从上游
-  `sanba0519/Kernel-patch@main` 获取 `susfs_patch_to_4.14.patch`
-  （当前内容为 **SUSFS v2.3.0** 含上游编译修复，dry-run 21/21 hunks 干净通过）
-- **与上游 workflow 的唯一差异**：clone URL 使用 `${{ github.repository }}`
-  （fork 自举必需，保证 CI 编译的是本 fork 的提交，与 SUSFS 无关）
+- **补丁**：`Patches/susfs_patch_to_4.14.patch`（182 KB，覆盖 21 个文件）
+  - 基底：`momo54181/android_kernel_oplus_mt6853@abe067797`
+  - 额外移植 2 个 OPPO 树适配 hunk：
+    * `fs/notify/fdinfo.c`：老 inotify API（`inotify_mark_user_mask()` →
+      `(mark->mask & IN_ALL_EVENTS)`；`IS_ERR_OR_NULL` → `!`）
+    * `kernel/sys.c`：SUSFS uname spoof 锚定到 OPPO bpfloader/netd 块之后
+  - 验证：干净树 dry-run **21/21、0 fuzz**；`fdinfo.o` / `sys.o` / `susfs.o`
+    均用 clang 18 实际编译通过
+- **workflow**：SUSFS 开关改为读取仓库内 `Patches/susfs_patch_to_4.14.patch`，
+  不再构建时 wget 外部文件
+- 后续 sanba0519 上游跟进 2.4.0 后，可再评估回归 wget 上游模式
 
 ---
 
@@ -62,7 +67,7 @@ SUSFS 补丁不再在本仓库内维护，回归上游模式：
 
 ## 当前特性
 
-- SUSFS **v2.3.0**（遵循上游 `sanba0519/Kernel-patch`，构建时实时获取）
+- SUSFS **v2.4.0**（仓库内 vendored 适配版，源 momo54181@abe067797）
 - 传感器 vendor 双层消毒（内核 + 用户态模块）
 - 内核消毒 commit `52ba5be29` 已随本 fork 的 CI 构建
 - RKSU / BakaSU 双路线，NoMount / BBR / SUSFS 等创意工坊功能
