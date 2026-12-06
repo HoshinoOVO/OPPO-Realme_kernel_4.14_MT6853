@@ -31,12 +31,6 @@ on:
         required: false
         default: false
 
-      nomount:
-        type: boolean
-        description: "是否启用 NoMount"
-        required: false
-        default: false
-
       TG:
         type: boolean
         description: "!!!请勿开启!!!/Don't Open"
@@ -156,7 +150,6 @@ jobs:
         fi
 
     - name: Setup NoMount
-      if: ${{ github.event.inputs.nomount == 'true' }}
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
         echo "开始集成 NoMount..."
@@ -271,7 +264,9 @@ jobs:
           echo "启用 BBR..."
           ./scripts/config --file out/.config \
             --enable CONFIG_TCP_CONG_BBR \
-            --enable CONFIG_NET_SCH_FQ
+            --enable CONFIG_NET_SCH_FQ \
+            --enable CONFIG_DEFAULT_BBR
+          ./scripts/config --file out/.config --set-str CONFIG_DEFAULT_TCP_CONG bbr
           make O=out olddefconfig
         else
           echo "不启用 BBR..."
@@ -313,27 +308,17 @@ jobs:
             --disable CONFIG_KSU_TRACEPOINT_HOOK
         fi
 
-
-        if [ "${{ github.event.inputs.nomount }}" = "true" ]; then
+        # NoMount
           echo "启用 NoMount..."
           ./scripts/config --file out/.config \
             --enable CONFIG_NOMOUNT \
             --enable CONFIG_KEYS
-        else
-          echo "不启用 NoMount..."
-          ./scripts/config --file out/.config --disable CONFIG_NOMOUNT
-        fi
 
         make O=out ARCH=arm64 olddefconfig
 
-        if [ "${{ github.event.inputs.nomount }}" = "true" ]; then
           grep -qx 'CONFIG_NOMOUNT=y' out/.config \
             && grep -qx 'CONFIG_KEYS=y' out/.config \
             || { echo "NoMount 或 CONFIG_KEYS 配置未生效，终止编译"; exit 1; }
-        elif grep -Eq '^CONFIG_NOMOUNT=(y|m)$' out/.config; then
-          echo "NoMount 未关闭，终止编译"
-          exit 1
-        fi
 
         # 编译
         make -j"$(nproc)" \
@@ -368,9 +353,6 @@ jobs:
         fi
         if [ "${{ github.event.inputs.SUSFS }}" = "true" ]; then
           NAME="${NAME}-SUSFS"
-        fi
-        if [ "${{ github.event.inputs.nomount }}" = "true" ]; then
-          NAME="${NAME}-NoMount"
         fi
         echo "artifact_name=${NAME}" >> $GITHUB_OUTPUT
                 
@@ -433,11 +415,7 @@ jobs:
           else
             echo "❌ SUSFS-V2.2.0"
           fi
-          if [ "${{ github.event.inputs.nomount }}" = "true" ]; then
-            echo "✅ NoMount"
-          else
-            echo "❌ NoMount"
-          fi
+          echo "✅ NoMount"
           echo "</pre>"
           echo " "
           echo "Follow👉:@mt6853o"

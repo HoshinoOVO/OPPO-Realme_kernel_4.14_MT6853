@@ -53,7 +53,7 @@ This Project:
 - [x] Built-in [BakaSU](https://github.com/Baka-SU/BakaSU)
 - [x] Open Workshop
      - [x] BBR Acceleration
-     - [x] SUSFS-V2.3.0
+     - [x] SUSFS-V2.4.0
      - [x] [DroidSpaces](https://github.com/ravindu644/Droidspaces-OSS)
      - [x] Tombstone - [Cirno](https://cirno.shrairo.top/)
      - [x] [NoMount](https://github.com/maxsteeel/nomount)
