@@ -152,6 +152,10 @@ jobs:
           echo "KSU_LOG: Setup SukiSU-Nova (builtin)"
           rm -f drivers/kernelsu
           curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/builtin/kernel/setup.sh" | bash -s builtin
+          # 4.14 兼容：linux/static_call.h 是 5.10+ 头文件，Nova 无条件 include 会导致编译失败
+          echo "KSU_LOG: 修复 Nova 4.14 头文件兼容（static_call.h 加版本守卫）"
+          sed -i 's|^#include <linux/static_call.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif|' KernelSU/kernel/kernel_includes.h
+          grep -A1 "KERNEL_VERSION(5, 10, 0)" KernelSU/kernel/kernel_includes.h | head -2
         else
           echo "KSU_LOG: Setup RKSU (rsuntk)"
           curl -LSs "https://raw.githubusercontent.com/rsuntk/KernelSU/main/kernel/setup.sh" | bash -s main
