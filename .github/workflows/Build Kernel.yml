@@ -12,6 +12,7 @@ on:
         options:
           - RKSU
           - BakaSU
+          - SukiSU-Nova
 
       BBR:
         type: boolean
@@ -44,6 +45,7 @@ on:
         default: main
         options:
           - main
+          - sukisu-nova
 
     
 jobs:
@@ -108,6 +110,9 @@ jobs:
             patch -p1 < BakaSU-4.14.patch || { echo "BakaSU 官方 patch 应用失败"; cat BakaSU-4.14.patch; exit 1; }
           fi
 
+        elif [ "${{ github.event.inputs.SU }}" = "SukiSU-Nova" ]; then
+          echo "KSU_LOG: 选择了 SukiSU-Nova（kprobe 自动挂钩，跳过 manual hook patch）"
+
         else
           echo "KSU_LOG: 未知的 SU 选项，默认使用 RKSU"
         fi
@@ -143,6 +148,10 @@ jobs:
             bash susfs_compat_nofail.sh \
               || { echo "susfs_compat_nofail.sh 执行失败，BakaSU 拦截未解除，编译必然失败"; exit 1; }
           fi
+        elif [ "${{ github.event.inputs.SU }}" = "SukiSU-Nova" ]; then
+          echo "KSU_LOG: Setup SukiSU-Nova (builtin)"
+          rm -f drivers/kernelsu
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/builtin/kernel/setup.sh" | bash -s builtin
         else
           echo "KSU_LOG: Setup RKSU (rsuntk)"
           curl -LSs "https://raw.githubusercontent.com/rsuntk/KernelSU/main/kernel/setup.sh" | bash -s main
@@ -341,6 +350,8 @@ jobs:
       run: |
         if [ "${{ github.event.inputs.SU }}" = "BakaSU" ]; then
           NAME="MT6853-BakaSU"
+        elif [ "${{ github.event.inputs.SU }}" = "SukiSU-Nova" ]; then
+          NAME="MT6853-Nova"
         else
           NAME="MT6853-RKSU"
         fi
@@ -396,6 +407,8 @@ jobs:
           echo "📦 Feature:"
           if [ "${{ github.event.inputs.SU }}" = "RKSU" ]; then
             echo "Root方案:  RKSU"
+          elif [ "${{ github.event.inputs.SU }}" = "SukiSU-Nova" ]; then
+            echo "Root方案:  SukiSU-Nova"
           else
             echo "Root方案:  BakaSU"
           fi
