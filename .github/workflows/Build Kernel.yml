@@ -164,6 +164,21 @@ jobs:
           echo "KSU_LOG: 注入 4.14 缺失符号兼容层（kvcalloc / strncpy_from_user_nofault）"
           echo 'aW1wb3J0IHN5cwpwID0gJ0tlcm5lbFNVL2tlcm5lbC9rZXJuZWxfY29tcGF0LmgnCnMgPSBvcGVuKHApLnJlYWQoKQppZiAnS1NVXzRfMTRfQ09NUEFUX1NISU0nIGluIHM6CiAgICBwcmludCgnc2hpbSBhbHJlYWR5IHByZXNlbnQsIHNraXAnKQogICAgc3lzLmV4aXQoMCkKc2hpbSA9ICcnJwovKiA9PT09PT09PT09IDQuMTQgY29tcGF0IHNoaW0gKEtTVV80XzE0X0NPTVBBVF9TSElNKSA9PT09PT09PT09ICovCiNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPCBLRVJORUxfVkVSU0lPTig0LCAxOCwgMCkKc3RhdGljIGlubGluZSB2b2lkICprdmNhbGxvYyhzaXplX3Qgbiwgc2l6ZV90IHNpemUsIGdmcF90IGZsYWdzKQp7CiAgICByZXR1cm4ga3ZtYWxsb2NfYXJyYXkobiwgc2l6ZSwgZmxhZ3MgfCBfX0dGUF9aRVJPKTsKfQojZW5kaWYKI2lmIExJTlVYX1ZFUlNJT05fQ09ERSA8IEtFUk5FTF9WRVJTSU9OKDUsIDgsIDApICYmICFkZWZpbmVkKEtTVV9IQVNfU1RSTkNQWV9GUk9NX1VTRVJfTk9GQVVMVCkKI2RlZmluZSBzdHJuY3B5X2Zyb21fdXNlcl9ub2ZhdWx0KGRzdCwgc3JjLCBjb3VudCkgXFwKICAgIGtzdV9zdHJuY3B5X2Zyb21fdXNlcl9ub2ZhdWx0KChkc3QpLCAoc3JjKSwgKGNvdW50KSkKI2VuZGlmCicnJwppZHggPSBzLnJzdHJpcCgpLnJmaW5kKCcjZW5kaWYnKQpzID0gc1s6aWR4XSArIHNoaW0gKyAnXG4nICsgc1tpZHg6XQpvcGVuKHAsICd3Jykud3JpdGUocykKcHJpbnQoJ3NoaW0gaW5zZXJ0ZWQgYmVmb3JlIGZpbmFsICNlbmRpZicpCg==' | base64 -d | python3
           grep -n "KSU_4_14_COMPAT_SHIM" KernelSU/kernel/kernel_compat.h
+          # Nova 无 manual hooks：SUSFS 需要 inline hooks 提供内核侧调用点（否则 su 不生效、隐藏失效）
+          if [ "${{ github.event.inputs.SUSFS }}" = "true" ]; then
+            echo "KSU_LOG: Nova + SUSFS -> 应用 inline hooks（内核侧 ksu_handle_* 调用点）"
+            curl -LfsS \
+              https://raw.githubusercontent.com/JackA1ltman/NonGKI_Kernel_Build_2nd/mainline/Patches/susfs_inline_hook_patches.sh \
+              -o susfs_inline_hook_patches.sh \
+              || { echo "下载 inline hook 脚本失败"; exit 1; }
+            bash susfs_inline_hook_patches.sh || { echo "inline hook 应用失败"; exit 1; }
+            # 修正 Nova 与脚本的两处类型/签名不匹配
+            echo "KSU_LOG: 修正 ksu_su_compat_enabled 类型（Nova 为 bool）与 ksu_handle_sys_read 签名（Nova 为 3 参数）"
+            sed -i 's|extern struct static_key_true ksu_su_compat_enabled;|extern bool ksu_su_compat_enabled;|; s|static_branch_likely(&ksu_su_compat_enabled)|ksu_su_compat_enabled|' fs/exec.c fs/open.c fs/stat.c
+            sed -i 's|extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd);|extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *count_ptr);|; s|ksu_handle_sys_read(fd);|ksu_handle_sys_read(fd, \&buf, \&count);|' fs/read_write.c
+            grep -c "extern bool ksu_su_compat_enabled" fs/exec.c fs/open.c fs/stat.c
+            grep -n "ksu_handle_sys_read(fd, &buf, &count)" fs/read_write.c
+          fi
         else
           echo "KSU_LOG: Setup RKSU (rsuntk)"
           curl -LSs "https://raw.githubusercontent.com/rsuntk/KernelSU/main/kernel/setup.sh" | bash -s main
