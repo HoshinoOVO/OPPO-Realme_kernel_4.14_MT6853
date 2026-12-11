@@ -160,6 +160,10 @@ jobs:
           echo "KSU_LOG: 修复 Nova KPM 版本守卫（4.4 笔误 -> 5.10）"
           perl -0pi -e 's/#if LINUX_VERSION_CODE >= KERNEL_VERSION\(4, 4, 0\)\n#define KSU_CAN_USE_KPM/#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#define KSU_CAN_USE_KPM/' KernelSU/kernel/kernel_compat.h
           grep -B1 -A1 "define KSU_CAN_USE_KPM" KernelSU/kernel/kernel_compat.h
+          # 4.14 兼容：kvcalloc(4.18+) / strncpy_from_user_nofault(5.8+) 在 4.14 不存在
+          echo "KSU_LOG: 注入 4.14 缺失符号兼容层（kvcalloc / strncpy_from_user_nofault）"
+          echo 'aW1wb3J0IHN5cwpwID0gJ0tlcm5lbFNVL2tlcm5lbC9rZXJuZWxfY29tcGF0LmgnCnMgPSBvcGVuKHApLnJlYWQoKQppZiAnS1NVXzRfMTRfQ09NUEFUX1NISU0nIGluIHM6CiAgICBwcmludCgnc2hpbSBhbHJlYWR5IHByZXNlbnQsIHNraXAnKQogICAgc3lzLmV4aXQoMCkKc2hpbSA9ICcnJwovKiA9PT09PT09PT09IDQuMTQgY29tcGF0IHNoaW0gKEtTVV80XzE0X0NPTVBBVF9TSElNKSA9PT09PT09PT09ICovCiNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPCBLRVJORUxfVkVSU0lPTig0LCAxOCwgMCkKc3RhdGljIGlubGluZSB2b2lkICprdmNhbGxvYyhzaXplX3Qgbiwgc2l6ZV90IHNpemUsIGdmcF90IGZsYWdzKQp7CiAgICByZXR1cm4ga3ZtYWxsb2NfYXJyYXkobiwgc2l6ZSwgZmxhZ3MgfCBfX0dGUF9aRVJPKTsKfQojZW5kaWYKI2lmIExJTlVYX1ZFUlNJT05fQ09ERSA8IEtFUk5FTF9WRVJTSU9OKDUsIDgsIDApICYmICFkZWZpbmVkKEtTVV9IQVNfU1RSTkNQWV9GUk9NX1VTRVJfTk9GQVVMVCkKI2RlZmluZSBzdHJuY3B5X2Zyb21fdXNlcl9ub2ZhdWx0KGRzdCwgc3JjLCBjb3VudCkgXFwKICAgIGtzdV9zdHJuY3B5X2Zyb21fdXNlcl9ub2ZhdWx0KChkc3QpLCAoc3JjKSwgKGNvdW50KSkKI2VuZGlmCicnJwppZHggPSBzLnJzdHJpcCgpLnJmaW5kKCcjZW5kaWYnKQpzID0gc1s6aWR4XSArIHNoaW0gKyAnXG4nICsgc1tpZHg6XQpvcGVuKHAsICd3Jykud3JpdGUocykKcHJpbnQoJ3NoaW0gaW5zZXJ0ZWQgYmVmb3JlIGZpbmFsICNlbmRpZicpCg==' | base64 -d | python3
+          grep -n "KSU_4_14_COMPAT_SHIM" KernelSU/kernel/kernel_compat.h
         else
           echo "KSU_LOG: Setup RKSU (rsuntk)"
           curl -LSs "https://raw.githubusercontent.com/rsuntk/KernelSU/main/kernel/setup.sh" | bash -s main
