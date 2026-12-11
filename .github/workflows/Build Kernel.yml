@@ -156,6 +156,10 @@ jobs:
           echo "KSU_LOG: 修复 Nova 4.14 头文件兼容（static_call.h 加版本守卫）"
           sed -i 's|^#include <linux/static_call.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif|' KernelSU/kernel/kernel_includes.h
           grep -A1 "KERNEL_VERSION(5, 10, 0)" KernelSU/kernel/kernel_includes.h | head -2
+          # 4.14 兼容：KPM 仅支持 5.10+，Nova 的守卫误写成 4.4（笔误），4.14 会编入 KPM 导致 access_ok 参数错误
+          echo "KSU_LOG: 修复 Nova KPM 版本守卫（4.4 笔误 -> 5.10）"
+          perl -0pi -e 's/#if LINUX_VERSION_CODE >= KERNEL_VERSION\(4, 4, 0\)\n#define KSU_CAN_USE_KPM/#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#define KSU_CAN_USE_KPM/' KernelSU/kernel/kernel_compat.h
+          grep -B1 -A1 "define KSU_CAN_USE_KPM" KernelSU/kernel/kernel_compat.h
         else
           echo "KSU_LOG: Setup RKSU (rsuntk)"
           curl -LSs "https://raw.githubusercontent.com/rsuntk/KernelSU/main/kernel/setup.sh" | bash -s main
