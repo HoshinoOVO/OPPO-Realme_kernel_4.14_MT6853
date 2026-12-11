@@ -68,15 +68,28 @@ jobs:
     - name: Download GCC toolchain
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace
-        # android.googlesource.com 偶发 503，加重试避免构建被上游抖动打断
-        WGET_OPTS="--tries=6 --waitretry=15 --timeout=60 --retry-connrefused"
+        # android.googlesource.com 偶发 503；wget 默认不对 HTTP 错误重试，
+        # 这里用显式循环重试（含 5xx），避免构建被上游抖动打断
+        fetch() {
+          out="$1"; url="$2"
+          for i in 1 2 3 4 5 6; do
+            if wget -q --timeout=60 --tries=1 -O "$out" "$url"; then
+              echo "下载成功: $out"
+              return 0
+            fi
+            echo "wget 失败（第 $i/6 次），30s 后重试: $url"
+            sleep 30
+          done
+          echo "下载失败: $url"
+          return 1
+        }
 
         mkdir gcc64
-        wget $WGET_OPTS -O gcc-aarch64.tar.gz https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
+        fetch gcc-aarch64.tar.gz https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
         tar -C gcc64/ -zxvf gcc-aarch64.tar.gz
-    
+
         mkdir gcc32
-        wget $WGET_OPTS -O gcc-arm.tar.gz https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
+        fetch gcc-arm.tar.gz https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
         tar -C gcc32/ -zxvf gcc-arm.tar.gz
     
     - name: Install Clang toolchain
