@@ -127,6 +127,27 @@ jobs:
 
         fi
 
+        # DroidSpaces 非 GKI 补丁（本树可能已含，缺失才打）
+        if [ "${{ github.event.inputs.DroidSpace }}" = "true" ]; then
+          echo "KSU_LOG: 检查 DroidSpace 非 GKI 补丁"
+          if [ ! -f net/netfilter/xt_qtaguid.c ]; then
+            echo "KSU_LOG: 本树无 xt_qtaguid，跳过 01"
+          elif grep -q "struct rtnl_link_stats64 dev_stats" net/netfilter/xt_qtaguid.c; then
+            echo "KSU_LOG: 应用 01（xt_qtaguid panic 修复）"
+            patch -p1 < Patches/droidspaces/01.fix_kernel_panic_in_xt_qtaguid.patch \
+              || { echo "DroidSpace 01 补丁应用失败"; exit 1; }
+          else
+            echo "KSU_LOG: xt_qtaguid 已修复，跳过 01"
+          fi
+          if grep -q 'snprintf(name, CGROUP_FILE_NAME_MAX, "%s.%s", cft->ss->name, cft->name)' kernel/cgroup/cgroup.c; then
+            echo "KSU_LOG: cgroup 前缀修复已存在，跳过 02"
+          else
+            echo "KSU_LOG: 应用 02（cgroup v1 文件前缀修复）"
+            patch -p1 < Patches/droidspaces/02.fix_restore_cgroup_file_prefix.patch \
+              || { echo "DroidSpace 02 补丁应用失败"; exit 1; }
+          fi
+        fi
+
 
     - name: Setup KernelSU
       run: |
@@ -205,7 +226,7 @@ jobs:
 
         make -j$(nproc --all) O=out ARCH=arm64 mt6853-ss_defconfig
 
-        # DroidSpace
+        # DroidSpace（配置清单对齐 Droidspaces 官方 Documentation/Kernel-Configuration.md，非 GKI）
         if [ "${{ github.event.inputs.DroidSpace }}" = "true" ]; then
           echo "启用 DroidSpace..."
           ./scripts/config --file out/.config \
@@ -227,46 +248,60 @@ jobs:
             --enable CGROUP_DEVICE \
             --enable CGROUP_PIDS \
             --enable MEMCG \
+            --enable MEMCG_SWAP \
+            --enable MEMCG_SWAP_ENABLED \
+            --enable CFS_BANDWIDTH \
+            --enable CPUSETS \
+            --enable CGROUP_CPUACCT \
             --enable CGROUP_SCHED \
             --enable FAIR_GROUP_SCHED \
             --enable CGROUP_FREEZER \
             --enable CGROUP_NET_PRIO \
+            --enable BLK_DEV_LOOP \
+            --enable FUSE_FS \
             --enable OVERLAY_FS \
             --enable TMPFS_POSIX_ACL \
             --enable TMPFS_XATTR \
             --enable FW_LOADER \
             --enable FW_LOADER_USER_HELPER \
-            --enable FW_LOADER_COMPRESS \
             --enable VETH \
+            --enable MACVLAN \
             --enable BRIDGE \
             --enable NETFILTER \
             --enable BRIDGE_NETFILTER \
             --enable NETFILTER_ADVANCED \
             --enable NF_CONNTRACK \
+            --enable NF_CT_NETLINK \
             --enable IP_NF_IPTABLES \
             --enable IP_NF_FILTER \
             --enable NF_NAT \
             --enable NF_TABLES \
             --enable IP_NF_TARGET_MASQUERADE \
-            --enable NETFILTER_XT_TARGET_MASQUERADE \
             --enable NETFILTER_XT_TARGET_TCPMSS \
             --enable NETFILTER_XT_MATCH_ADDRTYPE \
-            --enable NF_CONNTRACK_NETLINK \
             --enable NF_NAT_REDIRECT \
             --enable IP_ADVANCED_ROUTER \
             --enable IP_MULTIPLE_TABLES \
             --enable NF_CONNTRACK_IPV4 \
             --enable NF_NAT_IPV4 \
             --enable IP_NF_NAT \
+            --enable IPV6 \
+            --enable IPV6_MULTIPLE_TABLES \
+            --enable IP6_NF_IPTABLES \
+            --enable IP6_NF_FILTER \
+            --enable IP6_NF_MANGLE \
+            --enable IP6_NF_NAT \
+            --enable IP6_NF_TARGET_MASQUERADE \
+            --enable IP6_NF_TARGET_REJECT \
+            --enable NF_CONNTRACK_IPV6 \
+            --enable NF_NAT_IPV6 \
             --enable NETFILTER_XT_MATCH_COMMENT \
             --enable NETFILTER_XT_MATCH_STATE \
             --enable NETFILTER_XT_MATCH_CONNTRACK \
             --enable NETFILTER_XT_MATCH_MULTIPORT \
             --enable NETFILTER_XT_MATCH_HL \
-            --enable NETFILTER_XT_TARGET_REJECT \
             --enable IP_NF_TARGET_REJECT \
             --enable NETFILTER_XT_TARGET_LOG \
-            --enable IP_NF_TARGET_ULOG \
             --enable NETFILTER_XT_MATCH_RECENT \
             --enable NETFILTER_XT_MATCH_LIMIT \
             --enable NETFILTER_XT_MATCH_HASHLIMIT \
