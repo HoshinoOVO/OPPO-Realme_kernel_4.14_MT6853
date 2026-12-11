@@ -12,6 +12,7 @@ on:
         options:
           - RKSU
           - BakaSU
+          - SukiSU-Nova
 
       BBR:
         type: boolean
@@ -44,6 +45,7 @@ on:
         default: main
         options:
           - main
+          - sukisu-nova
 
     
 jobs:
@@ -66,13 +68,15 @@ jobs:
     - name: Download GCC toolchain
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace
-        
+        # android.googlesource.com 偶发 503，加重试避免构建被上游抖动打断
+        WGET_OPTS="--tries=6 --waitretry=15 --timeout=60 --retry-connrefused"
+
         mkdir gcc64
-        wget -O gcc-aarch64.tar.gz https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
+        wget $WGET_OPTS -O gcc-aarch64.tar.gz https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
         tar -C gcc64/ -zxvf gcc-aarch64.tar.gz
     
         mkdir gcc32
-        wget -O gcc-arm.tar.gz https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
+        wget $WGET_OPTS -O gcc-arm.tar.gz https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-12.1.0_r27.tar.gz
         tar -C gcc32/ -zxvf gcc-arm.tar.gz
     
     - name: Install Clang toolchain
@@ -108,6 +112,9 @@ jobs:
             patch -p1 < BakaSU-4.14.patch || { echo "BakaSU 官方 patch 应用失败"; cat BakaSU-4.14.patch; exit 1; }
           fi
 
+        elif [ "${{ github.event.inputs.SU }}" = "SukiSU-Nova" ]; then
+          echo "KSU_LOG: 选择了 SukiSU-Nova（kprobe 自动挂钩，跳过 manual hook patch）"
+
         else
           echo "KSU_LOG: 未知的 SU 选项，默认使用 RKSU"
         fi
@@ -142,6 +149,28 @@ jobs:
               || { echo "下载 susfs_compat_nofail.sh 失败"; exit 1; }
             bash susfs_compat_nofail.sh \
               || { echo "susfs_compat_nofail.sh 执行失败，BakaSU 拦截未解除，编译必然失败"; exit 1; }
+          fi
+        elif [ "${{ github.event.inputs.SU }}" = "SukiSU-Nova" ]; then
+          echo "KSU_LOG: Setup SukiSU-Nova (builtin)"
+          rm -f drivers/kernelsu
+          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/builtin/kernel/setup.sh" | bash -s builtin
+          # 4.14 兼容修补：static_call 守卫 / KPM 守卫 / kvcalloc & strncpy_from_user_nofault 兼容层
+          # 脚本源码与说明见 ci/nova-4.14-compat.py（幂等，失败会非零退出）
+          python3 ci/nova-4.14-compat.py
+          # Nova 无 manual hooks：SUSFS 需要 inline hooks 提供内核侧调用点（否则 su 不生效、隐藏失效）
+          if [ "${{ github.event.inputs.SUSFS }}" = "true" ]; then
+            echo "KSU_LOG: Nova + SUSFS -> 应用 inline hooks（内核侧 ksu_handle_* 调用点）"
+            curl -LfsS \
+              https://raw.githubusercontent.com/JackA1ltman/NonGKI_Kernel_Build_2nd/mainline/Patches/susfs_inline_hook_patches.sh \
+              -o susfs_inline_hook_patches.sh \
+              || { echo "下载 inline hook 脚本失败"; exit 1; }
+            bash susfs_inline_hook_patches.sh || { echo "inline hook 应用失败"; exit 1; }
+            # 修正 Nova 与脚本的两处类型/签名不匹配
+            echo "KSU_LOG: 修正 ksu_su_compat_enabled 类型（Nova 为 bool）与 ksu_handle_sys_read 签名（Nova 为 3 参数）"
+            sed -i 's|extern struct static_key_true ksu_su_compat_enabled;|extern bool ksu_su_compat_enabled;|; s|static_branch_likely(&ksu_su_compat_enabled)|ksu_su_compat_enabled|' fs/exec.c fs/open.c fs/stat.c
+            sed -i 's|extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd);|extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *count_ptr);|; s|ksu_handle_sys_read(fd);|ksu_handle_sys_read(fd, \&buf, \&count);|' fs/read_write.c
+            grep -c "extern bool ksu_su_compat_enabled" fs/exec.c fs/open.c fs/stat.c
+            grep -n "ksu_handle_sys_read(fd, &buf, &count)" fs/read_write.c
           fi
         else
           echo "KSU_LOG: Setup RKSU (rsuntk)"
@@ -341,6 +370,8 @@ jobs:
       run: |
         if [ "${{ github.event.inputs.SU }}" = "BakaSU" ]; then
           NAME="MT6853-BakaSU"
+        elif [ "${{ github.event.inputs.SU }}" = "SukiSU-Nova" ]; then
+          NAME="MT6853-Nova"
         else
           NAME="MT6853-RKSU"
         fi
@@ -396,6 +427,8 @@ jobs:
           echo "📦 Feature:"
           if [ "${{ github.event.inputs.SU }}" = "RKSU" ]; then
             echo "Root方案:  RKSU"
+          elif [ "${{ github.event.inputs.SU }}" = "SukiSU-Nova" ]; then
+            echo "Root方案:  SukiSU-Nova"
           else
             echo "Root方案:  BakaSU"
           fi
