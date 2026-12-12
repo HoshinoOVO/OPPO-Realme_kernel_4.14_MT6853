@@ -1,0 +1,26 @@
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+index 7882c5b97..1a3049cc8 100644
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -125,9 +125,19 @@ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
+ 	struct selinux_fs_info *fsi = file_inode(filp)->i_sb->s_fs_info;
+ 	char tmpbuf[TMPBUFLEN];
+ 	ssize_t length;
++	int enforcing;
+ 
+-	length = scnprintf(tmpbuf, TMPBUFLEN, "%d",
+-			   enforcing_enabled(fsi->state));
++	enforcing = enforcing_enabled(fsi->state);
++
++	/*
++	 * 4.14 hiding: never expose the permissive state to app processes.
++	 * Keep the real value for root / system / shell so that init and
++	 * debugging tooling keep working.
++	 */
++	if (!enforcing && current_uid().val >= 10000)
++		enforcing = 1;
++
++	length = scnprintf(tmpbuf, TMPBUFLEN, "%d", enforcing);
+ 	return simple_read_from_buffer(buf, count, ppos, tmpbuf, length);
+ }
+ 

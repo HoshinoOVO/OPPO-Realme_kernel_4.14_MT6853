@@ -17,7 +17,10 @@ SukiSU-Nova 在 Linux 4.14（非 GKI）上的兼容修补。
    4.14 上会把 extension/kpm/kpm.c 编进来，其中 access_ok() 用的是 5.x 的
    两参数签名，4.14 是三参数宏 -> 编译失败。把守卫改回 5.10。
 
-3. kernel_compat.h 末尾（总 #endif 之前）注入 4.14 缺失符号的兼容层：
+3. include/uapi/supercall.h
+   KERNEL_SU_UAPI_VERSION 6 -> 7（官方 KernelSU 管理器为 UAPI 7，否则提示「需要更新内核」）。
+
+4. kernel_compat.h 末尾（总 #endif 之前）注入 4.14 缺失符号的兼容层：
    - kvcalloc()                : 4.18+，4.14 只有 kvmalloc_array()
    - strncpy_from_user_nofault : 5.8+，4.14 的 mm/maccess.c 只有
                                  strncpy_from_unsafe()；映射到 KSU 自带的
@@ -122,6 +125,27 @@ def inject_shims():
     report("kernel_compat.h: 兼容层注入", True, "kvcalloc + strncpy_from_user_nofault")
 
 
+def fix_uapi_version():
+    """官方 KernelSU 管理器是 UAPI 7；Nova builtin 仍为 6，管理器会提示「需要更新内核」。
+
+    UAPI 7 相对 6 只是新增命令（ksu_check_fastbootd_cmd、UID 策略快照），
+    没有改动既有结构体布局，因此提升版本号是安全的；Nova 未实现的 7 号
+    命令会返回 EOPNOTSUPP，管理器按需降级。
+    """
+    path = KSU_KERNEL / "include/uapi/supercall.h"
+    src = read(path)
+    if "KERNEL_SU_UAPI_VERSION, 7" in src:
+        report("include/uapi/supercall.h: UAPI 版本", True, "已是 7，跳过")
+        return
+    pattern = re.compile(r"KERNEL_SU_UAPI_VERSION,\s*6")
+    if not pattern.search(src):
+        report("include/uapi/supercall.h: UAPI 版本", False, "未找到 UAPI 6 定义，Nova 版本可能已变化")
+        return
+    src = pattern.sub("KERNEL_SU_UAPI_VERSION, 7", src, count=1)
+    write(path, src)
+    report("include/uapi/supercall.h: UAPI 6 -> 7", True, "已修改")
+
+
 def main():
     if not KSU_KERNEL.is_dir():
         print("错误: 找不到 KernelSU/kernel，请在 Nova setup.sh 之后执行", file=sys.stderr)
@@ -129,6 +153,7 @@ def main():
     fix_static_call()
     fix_kpm_guard()
     inject_shims()
+    fix_uapi_version()
 
     if failures:
         print("\n失败项: " + ", ".join(failures), file=sys.stderr)

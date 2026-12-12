@@ -137,6 +137,9 @@ jobs:
         if [ "${{ github.event.inputs.SUSFS }}" = "true" ]; then
           echo "KSU_LOG: 开启 SUSFS（v2.4.0，仓库内适配版）"
           patch -p1 < Patches/susfs_patch_to_4.14.patch || { echo "SUSFS patch 应用失败"; exit 1; }
+          # SELinux 状态隐藏：对 app 进程（uid>=10000）隐藏 permissive 状态，配合 SUSFS 的 AVC 日志欺骗
+          echo "KSU_LOG: 应用 SELinux 状态隐藏补丁"
+          patch -p1 < Patches/selinux-hide-4.14.patch || { echo "SELinux hide patch 应用失败"; exit 1; }
 
         fi
 
