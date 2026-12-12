@@ -169,6 +169,14 @@ jobs:
         if [ "${{ github.event.inputs.SU }}" = "BakaSU" ]; then
           echo "KSU_LOG: Setup BakaSU"
           curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s main
+          # 官方 KernelSU 管理器 UAPI=7，BakaSU 仍为 6 -> 管理器首页提示「需要更新内核」
+          # 将内核 UAPI 对齐到 7；BakaSU 未实现的 7 号新命令会返回不支持，管理器按需降级
+          if [ -f KernelSU/uapi/supercall.h ]; then
+            sed -i 's/KERNEL_SU_UAPI_VERSION = 6;/KERNEL_SU_UAPI_VERSION = 7;/' KernelSU/uapi/supercall.h
+            grep -n "KERNEL_SU_UAPI_VERSION = " KernelSU/uapi/supercall.h | head -1
+          else
+            echo "KSU_LOG: 未找到 KernelSU/uapi/supercall.h，跳过 UAPI 对齐"
+          fi
           if [ "${{ github.event.inputs.SUSFS }}" = "true" ]; then
             echo "KSU_LOG: 应用 BakaSU SUSFS inline hooks"
             curl -LfsS \
