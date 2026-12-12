@@ -159,16 +159,17 @@ def add_compat_features():
     if "KSU_FEATURE_AVC_SPOOF" in src:
         report("uapi/feature.h: avc_spoof 特性位", True, "已存在，跳过")
     else:
-        if "KSU_FEATURE_SELINUX_HIDE = 4," not in src:
-            report("uapi/feature.h: avc_spoof 特性位", False, "未找到 SELINUX_HIDE 定义")
+        if "KSU_FEATURE_MOUNT_HIDE = 16," not in src:
+            report("uapi/feature.h: avc_spoof 特性位", False, "未找到 MOUNT_HIDE 定义")
         else:
+            # 必须放在 MOUNT_HIDE 之后，KSU_FEATURE_MAX 才会变成 10004
             src = src.replace(
-                "KSU_FEATURE_SELINUX_HIDE = 4,",
-                "KSU_FEATURE_SELINUX_HIDE = 4,\n    KSU_FEATURE_AVC_SPOOF = 5,",
+                "KSU_FEATURE_MOUNT_HIDE = 16,",
+                "KSU_FEATURE_MOUNT_HIDE = 16,\n\n    KSU_FEATURE_AVC_SPOOF = 10003,",
                 1,
             )
             write(feat_h, src)
-            report("uapi/feature.h: avc_spoof 特性位", True, "id 5 已插入")
+            report("uapi/feature.h: avc_spoof 特性位", True, "id 10003 已插入")
 
     src = read(feat_c)
     if "avc_spoof" in src:

@@ -245,8 +245,8 @@ jobs:
         export PATH=$GITHUB_WORKSPACE/kernel_workspace/gcc64/bin:$GITHUB_WORKSPACE/kernel_workspace/gcc32/bin:$PATH
         export ARCH=arm64
         export SUBARCH=arm64
-        export KBUILD_BUILD_HOST=coolapk@sanba
-        export KBUILD_BUILD_USER=GitHub@sanba0519
+        export KBUILD_BUILD_HOST=localhost
+        export KBUILD_BUILD_USER=builder
 
         make -j$(nproc --all) O=out ARCH=arm64 mt6853-ss_defconfig
 
