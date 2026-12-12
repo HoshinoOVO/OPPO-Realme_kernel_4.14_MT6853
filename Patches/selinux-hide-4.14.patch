@@ -1,25 +1,38 @@
 diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
-index 7882c5b97..1a3049cc8 100644
+index 7882c5b97..12db577e7 100644
 --- a/security/selinux/selinuxfs.c
 +++ b/security/selinux/selinuxfs.c
-@@ -125,9 +125,19 @@ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
+@@ -119,15 +119,32 @@ static void selinux_fs_info_free(struct super_block *sb)
+ #define SEL_INO_MASK			0x00ffffff
+ 
+ #define TMPBUFLEN	12
++#ifdef CONFIG_KSU
++/* 由 KernelSU 的 selinux_hide 特性开关控制（feature/compat_features_4_14.c） */
++extern bool ksu_selinux_hide_compat_enabled;
++#endif
++
+ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
+ 				size_t count, loff_t *ppos)
+ {
  	struct selinux_fs_info *fsi = file_inode(filp)->i_sb->s_fs_info;
  	char tmpbuf[TMPBUFLEN];
  	ssize_t length;
 +	int enforcing;
++
++	enforcing = enforcing_enabled(fsi->state);
++
++#ifdef CONFIG_KSU
++	/*
++	 * 4.14 hiding: never expose the permissive state to app processes.
++	 * root / system / shell keep the real value.
++	 */
++	if (!enforcing && ksu_selinux_hide_compat_enabled &&
++	    current_uid().val >= 10000)
++		enforcing = 1;
++#endif
  
 -	length = scnprintf(tmpbuf, TMPBUFLEN, "%d",
 -			   enforcing_enabled(fsi->state));
-+	enforcing = enforcing_enabled(fsi->state);
-+
-+	/*
-+	 * 4.14 hiding: never expose the permissive state to app processes.
-+	 * Keep the real value for root / system / shell so that init and
-+	 * debugging tooling keep working.
-+	 */
-+	if (!enforcing && current_uid().val >= 10000)
-+		enforcing = 1;
-+
 +	length = scnprintf(tmpbuf, TMPBUFLEN, "%d", enforcing);
  	return simple_read_from_buffer(buf, count, ppos, tmpbuf, length);
  }

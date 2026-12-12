@@ -113,7 +113,7 @@ def inject_shims():
     """在 kernel_compat.h 总 #endif 之前注入 4.14 缺失符号兼容层。"""
     path = KSU_KERNEL / "kernel_compat.h"
     src = read(path)
-    if SHIM_MARKER in src:
+    if SHIM_MARKER in src or "static inline void *kvcalloc" in src:
         report("kernel_compat.h: 兼容层注入", True, "已存在，跳过")
         return
     idx = src.rstrip().rfind("#endif")
@@ -146,6 +146,76 @@ def fix_uapi_version():
     report("include/uapi/supercall.h: UAPI 6 -> 7", True, "已修改")
 
 
+
+
+def add_compat_features():
+    """注册 selinux_hide / avc_spoof 两个 4.14 特性。"""
+    feat_h = KSU_KERNEL / "include/uapi/feature.h"
+    feat_c = KSU_KERNEL / "policy/feature.c"
+    main_c = KSU_KERNEL / "ksu_main.c"
+    new_c = KSU_KERNEL / "feature/compat_features_4_14.c"
+
+    src = read(feat_h)
+    if "KSU_FEATURE_AVC_SPOOF" in src:
+        report("uapi/feature.h: avc_spoof 特性位", True, "已存在，跳过")
+    else:
+        if "KSU_FEATURE_SELINUX_HIDE = 4," not in src:
+            report("uapi/feature.h: avc_spoof 特性位", False, "未找到 SELINUX_HIDE 定义")
+        else:
+            src = src.replace(
+                "KSU_FEATURE_SELINUX_HIDE = 4,",
+                "KSU_FEATURE_SELINUX_HIDE = 4,\n    KSU_FEATURE_AVC_SPOOF = 5,",
+                1,
+            )
+            write(feat_h, src)
+            report("uapi/feature.h: avc_spoof 特性位", True, "id 5 已插入")
+
+    src = read(feat_c)
+    if "avc_spoof" in src:
+        report("policy/feature.c: avc_spoof 名称映射", True, "已存在，跳过")
+    else:
+        anchor = '[KSU_FEATURE_SELINUX_HIDE] = "selinux_hide",'
+        if anchor not in src:
+            report("policy/feature.c: avc_spoof 名称映射", False, "未找到 selinux_hide 映射")
+        else:
+            src = src.replace(anchor, anchor + '\n    [KSU_FEATURE_AVC_SPOOF] = "avc_spoof",', 1)
+            write(feat_c, src)
+            report("policy/feature.c: avc_spoof 名称映射", True, "已插入")
+
+    if new_c.exists() and "KSU_4_14_COMPAT_FEATURES" in read(new_c):
+        report("feature/compat_features_4_14.c", True, "已存在，跳过")
+    else:
+        src_c = pathlib.Path(__file__).resolve().parent / "compat_features_4_14.c"
+        if not src_c.is_file():
+            report("feature/compat_features_4_14.c", False, "缺少 ci/compat_features_4_14.c")
+        else:
+            new_c.write_text(read(src_c), encoding="utf-8")
+            report("feature/compat_features_4_14.c", True, "已复制")
+
+    src = read(main_c)
+    if "compat_features_4_14.c" in src:
+        report("ksu_main.c: 接入 compat features", True, "已存在，跳过")
+        return
+    if '#include "feature/mount_hide.c"' not in src:
+        report("ksu_main.c: 接入 compat features", False, "未找到 mount_hide.c include")
+        return
+    src = src.replace(
+        '#include "feature/mount_hide.c"',
+        '#include "feature/mount_hide.c"\n#include "feature/compat_features_4_14.c"',
+        1,
+    )
+    if "ksu_mount_hide_init();" in src:
+        src = src.replace(
+            "ksu_mount_hide_init();",
+            "ksu_mount_hide_init();\n\n    ksu_compat_features_4_14_init();",
+            1,
+        )
+    else:
+        report("ksu_main.c: compat features 初始化调用", False, "未找到 ksu_mount_hide_init()")
+    write(main_c, src)
+    report("ksu_main.c: 接入 compat features", True, "include + init 已插入")
+
+
 def main():
     if not KSU_KERNEL.is_dir():
         print("错误: 找不到 KernelSU/kernel，请在 Nova setup.sh 之后执行", file=sys.stderr)
@@ -154,6 +224,7 @@ def main():
     fix_kpm_guard()
     inject_shims()
     fix_uapi_version()
+    add_compat_features()
 
     if failures:
         print("\n失败项: " + ", ".join(failures), file=sys.stderr)
