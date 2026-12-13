@@ -217,6 +217,25 @@ def add_compat_features():
     report("ksu_main.c: 接入 compat features", True, "include + init 已插入")
 
 
+
+def fix_forced_mask_collision():
+    """extension.c 与 feature.c 被合并进同一 TU（ksu_main.c），两者都定义
+    static DECLARE_BITMAP(forced_mask/forced_pending)。KSU_FEATURE_MAX 变大后
+    两者位图尺寸不同，C 的 tentative definition 合并失败 -> 重定义错误。
+    把 extension.c 里的名字改掉即可。"""
+    path = KSU_KERNEL / "extension/extension.c"
+    src = read(path)
+    if "ext_forced_mask" in src:
+        report("extension/extension.c: forced_mask 改名", True, "已改名，跳过")
+        return
+    if "forced_mask" not in src:
+        report("extension/extension.c: forced_mask 改名", False, "未找到 forced_mask")
+        return
+    src = re.sub(r"\bforced_mask\b", "ext_forced_mask", src)
+    src = re.sub(r"\bforced_pending\b", "ext_forced_pending", src)
+    write(path, src)
+    report("extension/extension.c: forced_mask 改名", True, "已改为 ext_forced_mask")
+
 def main():
     if not KSU_KERNEL.is_dir():
         print("错误: 找不到 KernelSU/kernel，请在 Nova setup.sh 之后执行", file=sys.stderr)
@@ -226,6 +245,7 @@ def main():
     inject_shims()
     fix_uapi_version()
     add_compat_features()
+    fix_forced_mask_collision()
 
     if failures:
         print("\n失败项: " + ", ".join(failures), file=sys.stderr)

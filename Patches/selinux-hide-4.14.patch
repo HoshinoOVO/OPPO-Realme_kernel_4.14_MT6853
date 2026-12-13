@@ -1,39 +1,68 @@
 diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
-index 7882c5b97..12db577e7 100644
+index 7882c5b97..6d9f393fe 100644
 --- a/security/selinux/selinuxfs.c
 +++ b/security/selinux/selinuxfs.c
-@@ -119,15 +119,32 @@ static void selinux_fs_info_free(struct super_block *sb)
- #define SEL_INO_MASK			0x00ffffff
- 
- #define TMPBUFLEN	12
+@@ -24,6 +24,10 @@
+ #include <linux/init.h>
+ #include <linux/string.h>
+ #include <linux/security.h>
 +#ifdef CONFIG_KSU
-+/* 由 KernelSU 的 selinux_hide 特性开关控制（feature/compat_features_4_14.c） */
-+extern bool ksu_selinux_hide_compat_enabled;
++#include <linux/cred.h>
++#include <linux/sched.h>
 +#endif
-+
- static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
- 				size_t count, loff_t *ppos)
- {
- 	struct selinux_fs_info *fsi = file_inode(filp)->i_sb->s_fs_info;
- 	char tmpbuf[TMPBUFLEN];
- 	ssize_t length;
-+	int enforcing;
-+
-+	enforcing = enforcing_enabled(fsi->state);
-+
+ #include <linux/major.h>
+ #include <linux/seq_file.h>
+ #include <linux/percpu.h>
+@@ -851,6 +855,19 @@ static ssize_t sel_write_access(struct file *file, char *buf, size_t size)
+ 
+ 	security_compute_av_user(state, ssid, tsid, tclass, &avd);
+ 
 +#ifdef CONFIG_KSU
++	extern bool ksu_selinux_hide_compat_enabled;
++
 +	/*
-+	 * 4.14 hiding: never expose the permissive state to app processes.
-+	 * root / system / shell keep the real value.
++	 * 4.14 hiding: 对 app 进程隐藏 system_server 自身的特权允许
++	 * （例如 KSU 注入的 system_server -> system_server:process execmem）。
 +	 */
-+	if (!enforcing && ksu_selinux_hide_compat_enabled &&
-+	    current_uid().val >= 10000)
-+		enforcing = 1;
++	if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
++	    !strcmp(scon, "u:r:system_server:s0") &&
++	    !strcmp(tcon, "u:r:system_server:s0"))
++		avd.allowed = 0;
 +#endif
- 
--	length = scnprintf(tmpbuf, TMPBUFLEN, "%d",
--			   enforcing_enabled(fsi->state));
-+	length = scnprintf(tmpbuf, TMPBUFLEN, "%d", enforcing);
- 	return simple_read_from_buffer(buf, count, ppos, tmpbuf, length);
++
+ 	length = scnprintf(buf, SIMPLE_TRANSACTION_LIMIT,
+ 			  "%x %x %x %x %u %x",
+ 			  avd.allowed, 0xffffffff,
+diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
+index 09488e275..c1de5ed91 100644
+--- a/security/selinux/ss/services.c
++++ b/security/selinux/ss/services.c
+@@ -47,6 +47,7 @@
+ #include <linux/errno.h>
+ #include <linux/in.h>
+ #include <linux/sched.h>
++#include <linux/cred.h>
+ #include <linux/audit.h>
+ #include <linux/mutex.h>
+ #include <linux/selinux.h>
+@@ -1565,6 +1566,20 @@ int security_context_to_sid(struct selinux_state *state,
+ 			    const char *scontext, u32 scontext_len, u32 *sid,
+ 			    gfp_t gfp)
+ {
++#ifdef CONFIG_KSU
++	extern bool ksu_selinux_hide_compat_enabled;
++
++	/*
++	 * 4.14 hiding: 对 app 进程隐藏 KSU / LSPosed / Magisk / DroidSpaces
++	 * 的自定义上下文，使策略查询表现成 stock 设备（上下文不存在）。
++	 */
++	if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
++	    (strnstr(scontext, "ksu", scontext_len) ||
++	     strnstr(scontext, "lsposed", scontext_len) ||
++	     strnstr(scontext, "magisk", scontext_len) ||
++	     strnstr(scontext, "droidspaces", scontext_len)))
++		return -EINVAL;
++#endif
+ 	return security_context_to_sid_core(state, scontext, scontext_len,
+ 					    sid, SECSID_NULL, gfp, 0);
  }
- 

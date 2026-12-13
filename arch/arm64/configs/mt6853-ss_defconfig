@@ -2,7 +2,7 @@
 # Automatically generated file; DO NOT EDIT.
 # Linux/arm64 4.14.186 Kernel Configuration
 #
-CONFIG_LOCALVERSION="-coolapk@sanba"
+CONFIG_LOCALVERSION=""
 CONFIG_OPLUS_FEATURE_PANIC_FLUSH=y
 CONFIG_ARM64=y
 CONFIG_64BIT=y
