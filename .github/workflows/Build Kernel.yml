@@ -22,9 +22,9 @@ on:
         
       DroidSpace:
         type: boolean
-        description: "是否启用 DroidSpace（默认开启）"
+        description: "是否启用 DroidSpace（不了解请不要启用）"
         required: false
-        default: true
+        default: false
 
       SUSFS:
         type: boolean
