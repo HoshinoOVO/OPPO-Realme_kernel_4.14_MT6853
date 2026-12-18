@@ -1,19 +1,87 @@
-diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
-index 7882c5b97..12db577e7 100644
---- a/security/selinux/selinuxfs.c
-+++ b/security/selinux/selinuxfs.c
-@@ -119,15 +119,32 @@ static void selinux_fs_info_free(struct super_block *sb)
- #define SEL_INO_MASK			0x00ffffff
- 
- #define TMPBUFLEN	12
+diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
+index e98728a9c..934038f0b 100644
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -31,6 +31,9 @@
+ #include <linux/errno.h>
+ #include <linux/sched/signal.h>
+ #include <linux/sched/task.h>
 +#ifdef CONFIG_KSU
-+/* 由 KernelSU 的 selinux_hide 特性开关控制（feature/compat_features_4_14.c） */
-+extern bool ksu_selinux_hide_compat_enabled;
++#include <linux/cred.h>
++#endif
+ #include <linux/lsm_hooks.h>
+ #include <linux/xattr.h>
+ #include <linux/capability.h>
+@@ -6176,6 +6179,24 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
+ 	int error;
+ 	char *str = value;
+ 
++#ifdef CONFIG_KSU
++	{
++		extern bool ksu_selinux_hide_compat_enabled;
++		extern bool ksu_selinux_ctx_is_ksu_added(struct selinux_state *state,
++							 const char *scon, size_t len);
++
++		/*
++		 * 4.14 hiding: app 进程写 /proc/self/attr/current 时，
++		 * KSU 新增类型（如 u:r:ksu:s0）按不存在处理（EINVAL）。
++		 * 内核内部的域转换（transive_to_domain）不经过这里。
++		 */
++		if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
++		    size && str && str[0] && str[0] != '\n' &&
++		    ksu_selinux_ctx_is_ksu_added(&selinux_state, value, size))
++			return -EINVAL;
++	}
 +#endif
 +
- static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
- 				size_t count, loff_t *ppos)
- {
+ 	/*
+ 	 * Basic control over ability to set these attributes at all.
+ 	 */
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+index 7882c5b97..f1cbf4803 100644
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -32,6 +32,11 @@
+ #include <linux/kobject.h>
+ #include <linux/ctype.h>
+ 
++#ifdef CONFIG_KSU
++#include <linux/cred.h>
++#include <linux/sched.h>
++#endif
++
+ /* selinuxfs pseudo filesystem for exporting the security policy API.
+    Based on the proc code and the fs/nfsd/nfsctl.c code. */
+ 
+@@ -42,6 +47,27 @@
+ #include "objsec.h"
+ #include "conditional.h"
+ 
++#ifdef CONFIG_KSU
++extern bool ksu_selinux_hide_compat_enabled;
++extern char *ksu_stock_policy_buf;
++extern size_t ksu_stock_policy_len;
++extern bool ksu_selinux_ctx_is_ksu_added(struct selinux_state *state,
++					 const char *scon, size_t len);
++
++/*
++ * 4.14 hiding: 对 app 进程（uid >= 10000）过滤涉及 KSU 新增类型的查询，
++ * 使策略查询表现成 stock 设备（类型不存在 -> EINVAL）。
++ */
++static bool ksu_hide_ctx_filter(struct selinux_state *state,
++				const char *scon, const char *tcon)
++{
++	if (!ksu_selinux_hide_compat_enabled || current_uid().val < 10000)
++		return false;
++	return ksu_selinux_ctx_is_ksu_added(state, scon, strlen(scon)) ||
++	       ksu_selinux_ctx_is_ksu_added(state, tcon, strlen(tcon));
++}
++#endif
++
+ enum sel_inos {
+ 	SEL_ROOT_INO = 2,
+ 	SEL_LOAD,	/* load policy */
+@@ -125,9 +151,21 @@ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
  	struct selinux_fs_info *fsi = file_inode(filp)->i_sb->s_fs_info;
  	char tmpbuf[TMPBUFLEN];
  	ssize_t length;
@@ -23,8 +91,8 @@ index 7882c5b97..12db577e7 100644
 +
 +#ifdef CONFIG_KSU
 +	/*
-+	 * 4.14 hiding: never expose the permissive state to app processes.
-+	 * root / system / shell keep the real value.
++	 * 4.14 hiding: 不向 app 进程暴露 permissive 状态；
++	 * root / system / shell 仍看到真实值。
 +	 */
 +	if (!enforcing && ksu_selinux_hide_compat_enabled &&
 +	    current_uid().val >= 10000)
@@ -37,3 +105,159 @@ index 7882c5b97..12db577e7 100644
  	return simple_read_from_buffer(buf, count, ppos, tmpbuf, length);
  }
  
+@@ -447,6 +485,17 @@ static ssize_t sel_read_policy(struct file *filp, char __user *buf,
+ 	if (ret)
+ 		goto out;
+ 
++#ifdef CONFIG_KSU
++	/* 4.14 hiding: 对 app 进程返回 KSU 注入前的 stock policydb 备份 */
++	if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
++	    ksu_stock_policy_buf) {
++		ret = simple_read_from_buffer(buf, count, ppos,
++					      ksu_stock_policy_buf,
++					      ksu_stock_policy_len);
++		goto out;
++	}
++#endif
++
+ 	ret = simple_read_from_buffer(buf, count, ppos, plm->data, plm->len);
+ out:
+ 	mutex_unlock(&fsi->mutex);
+@@ -604,6 +653,14 @@ static ssize_t sel_write_context(struct file *file, char *buf, size_t size)
+ 	if (length)
+ 		goto out;
+ 
++#ifdef CONFIG_KSU
++	if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
++	    ksu_selinux_ctx_is_ksu_added(state, buf, size)) {
++		length = -EINVAL;
++		goto out;
++	}
++#endif
++
+ 	length = security_context_to_sid(state, buf, size, &sid, GFP_KERNEL);
+ 	if (length)
+ 		goto out;
+@@ -851,6 +908,18 @@ static ssize_t sel_write_access(struct file *file, char *buf, size_t size)
+ 
+ 	security_compute_av_user(state, ssid, tsid, tclass, &avd);
+ 
++#ifdef CONFIG_KSU
++	if (ksu_hide_ctx_filter(state, scon, tcon)) {
++		length = -EINVAL;
++		goto out;
++	}
++	/* 隐藏 KSU 注入的 system_server 自身特权（如 execmsg / execmem） */
++	if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
++	    !strcmp(scon, "u:r:system_server:s0") &&
++	    !strcmp(tcon, "u:r:system_server:s0"))
++		avd.allowed = 0;
++#endif
++
+ 	length = scnprintf(buf, SIMPLE_TRANSACTION_LIMIT,
+ 			  "%x %x %x %x %u %x",
+ 			  avd.allowed, 0xffffffff,
+@@ -901,6 +970,12 @@ static ssize_t sel_write_create(struct file *file, char *buf, size_t size)
+ 	nargs = sscanf(buf, "%s %s %hu %s", scon, tcon, &tclass, namebuf);
+ 	if (nargs < 3 || nargs > 4)
+ 		goto out;
++#ifdef CONFIG_KSU
++	if (ksu_hide_ctx_filter(state, scon, tcon)) {
++		length = -EINVAL;
++		goto out;
++	}
++#endif
+ 	if (nargs == 4) {
+ 		/*
+ 		 * If and when the name of new object to be queried contains
+@@ -997,6 +1072,12 @@ static ssize_t sel_write_relabel(struct file *file, char *buf, size_t size)
+ 	length = -EINVAL;
+ 	if (sscanf(buf, "%s %s %hu", scon, tcon, &tclass) != 3)
+ 		goto out;
++#ifdef CONFIG_KSU
++	if (ksu_hide_ctx_filter(state, scon, tcon)) {
++		length = -EINVAL;
++		goto out;
++	}
++#endif
+ 
+ 	length = security_context_str_to_sid(state, scon, &ssid, GFP_KERNEL);
+ 	if (length)
+@@ -1123,6 +1204,12 @@ static ssize_t sel_write_member(struct file *file, char *buf, size_t size)
+ 	length = -EINVAL;
+ 	if (sscanf(buf, "%s %s %hu", scon, tcon, &tclass) != 3)
+ 		goto out;
++#ifdef CONFIG_KSU
++	if (ksu_hide_ctx_filter(state, scon, tcon)) {
++		length = -EINVAL;
++		goto out;
++	}
++#endif
+ 
+ 	length = security_context_str_to_sid(state, scon, &ssid, GFP_KERNEL);
+ 	if (length)
+diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
+index 09488e275..51655c62f 100644
+--- a/security/selinux/ss/services.c
++++ b/security/selinux/ss/services.c
+@@ -3744,3 +3744,60 @@ int security_read_policy(struct selinux_state *state,
+ 	return 0;
+ 
+ }
++
++#ifdef CONFIG_KSU
++char *ksu_stock_policy_buf;
++size_t ksu_stock_policy_len;
++u32 ksu_selinux_stock_type_nprim;
++
++/*
++ * 在 KernelSU 应用自己的 sepolicy 规则之前（KernelSU/kernel/selinux/rules.c）
++ * 调用：记录 stock 类型数量，并序列化保存一份 stock policydb 备份。
++ */
++void ksu_selinux_hide_take_backup(void)
++{
++	void *data = NULL;
++	size_t len = 0;
++
++	if (ksu_stock_policy_buf)
++		return;
++
++	ksu_selinux_stock_type_nprim = selinux_state.ss->policydb.p_types.nprim;
++	if (!security_read_policy(&selinux_state, &data, &len) && data && len) {
++		ksu_stock_policy_buf = data;
++		ksu_stock_policy_len = len;
++		pr_info("ksu_selinux_hide: stock policy backup %u bytes, stock types %u\n",
++			(u32)len, ksu_selinux_stock_type_nprim);
++	} else {
++		pr_err("ksu_selinux_hide: stock policy backup failed\n");
++	}
++}
++
++/*
++ * scon 的 type 是否属于 KSU 应用规则后新增的类型（stock 策略里不存在）。
++ * 仅用于对 app 进程（uid >= 10000）的查询做过滤，不影响内核内部路径。
++ */
++bool ksu_selinux_ctx_is_ksu_added(struct selinux_state *state,
++				  const char *scon, size_t len)
++{
++	char tmp[256];
++	u32 sid, type;
++	struct context *ctx;
++
++	if (!ksu_selinux_stock_type_nprim || !scon || !len || len >= sizeof(tmp))
++		return false;
++	memcpy(tmp, scon, len);
++	tmp[len] = '\0';
++	if (tmp[len - 1] == '\n')
++		tmp[len - 1] = '\0';
++	if (security_context_str_to_sid(state, tmp, &sid, GFP_KERNEL))
++		return false;
++	read_lock(&state->ss->policy_rwlock);
++	ctx = sidtab_search(state->ss->sidtab, sid);
++	type = ctx ? ctx->type : 0;
++	read_unlock(&state->ss->policy_rwlock);
++	if (!type)
++		return false;
++	return type > ksu_selinux_stock_type_nprim;
++}
++#endif /* CONFIG_KSU */

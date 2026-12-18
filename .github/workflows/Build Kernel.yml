@@ -137,9 +137,6 @@ jobs:
         if [ "${{ github.event.inputs.SUSFS }}" = "true" ]; then
           echo "KSU_LOG: 开启 SUSFS（v2.4.0，仓库内适配版）"
           patch -p1 < Patches/susfs_patch_to_4.14.patch || { echo "SUSFS patch 应用失败"; exit 1; }
-          # SELinux 状态隐藏：对 app 进程（uid>=10000）隐藏 permissive 状态，配合 SUSFS 的 AVC 日志欺骗
-          echo "KSU_LOG: 应用 SELinux 状态隐藏补丁"
-          patch -p1 < Patches/selinux-hide-4.14.patch || { echo "SELinux hide patch 应用失败"; exit 1; }
 
         fi
 
@@ -216,6 +213,9 @@ jobs:
             sed -i 's|extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd);|extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *count_ptr);|; s|ksu_handle_sys_read(fd);|ksu_handle_sys_read(fd, \&buf, \&count);|' fs/read_write.c
             grep -c "extern bool ksu_su_compat_enabled" fs/exec.c fs/open.c fs/stat.c
             grep -n "ksu_handle_sys_read(fd, &buf, &count)" fs/read_write.c
+            # SELinux 策略隐藏（4.14 适配：备份 policydb + selinuxfs 查询过滤，依赖 ci/compat_features_4_14.c）
+            echo "KSU_LOG: 应用 SELinux 隐藏补丁（4.14 备份 policydb 方案）"
+            patch -p1 < Patches/selinux-hide-4.14.patch || { echo "SELinux hide patch 应用失败"; exit 1; }
           fi
         else
           echo "KSU_LOG: Setup RKSU (rsuntk)"

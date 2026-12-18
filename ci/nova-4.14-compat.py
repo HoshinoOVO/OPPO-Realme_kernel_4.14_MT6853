@@ -236,6 +236,32 @@ def fix_forced_mask_collision():
     write(path, src)
     report("extension/extension.c: forced_mask 改名", True, "已改为 ext_forced_mask")
 
+
+def fix_selinux_backup_hook():
+    """在 KernelSU 应用自己的 sepolicy 规则之前调用内核侧的 stock 策略快照。"""
+    path = KSU_KERNEL / "selinux/rules.c"
+    src = read(path)
+    if "ksu_selinux_hide_take_backup" in src:
+        report("selinux/rules.c: stock policy 快照调用", True, "已存在，跳过")
+        return
+    anchor = ("void apply_kernelsu_rules(void)\n{\n"
+              "    struct selinux_policy *pol, *old_pol;\n"
+              "    struct policydb *db;\n")
+    if anchor not in src:
+        report("selinux/rules.c: stock policy 快照调用", False, "未找到 apply_kernelsu_rules 定义")
+        return
+    add = ("""
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && defined(CONFIG_KSU_SUSFS)
+    {
+        extern void ksu_selinux_hide_take_backup(void);
+        ksu_selinux_hide_take_backup();
+    }
+#endif
+""")
+    src = src.replace(anchor, anchor + add, 1)
+    write(path, src)
+    report("selinux/rules.c: stock policy 快照调用", True, "已插入 apply_kernelsu_rules 开头")
+
 def main():
     if not KSU_KERNEL.is_dir():
         print("错误: 找不到 KernelSU/kernel，请在 Nova setup.sh 之后执行", file=sys.stderr)
@@ -246,6 +272,7 @@ def main():
     fix_uapi_version()
     add_compat_features()
     fix_forced_mask_collision()
+    fix_selinux_backup_hook()
 
     if failures:
         print("\n失败项: " + ", ".join(failures), file=sys.stderr)
