@@ -24,6 +24,7 @@
 支持的Root管理器：
  - RKSU
  - BakaSU
+ - SukiSU-Nova（builtin，kprobe 挂钩）
 
 > 📜 完整改动见 [CHANGELOG.md](CHANGELOG.md)
 ***
@@ -55,6 +56,11 @@ Upstream:
 此项目：
 - [x] 适配最新版[RKSU](https://github.com/rsuntk/KernelSU)
 - [x] 内置[BakaSU](https://github.com/Baka-SU/BakaSU)
+- [x] 内置 [SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova)（builtin，kprobe 挂钩，已做 4.14 兼容适配）
+- [x] SELinux 隐藏（4.14 适配：stock policydb 备份 + 策略查询过滤 + permissive 状态伪装）
+- [x] AVC 日志欺骗（SUSFS，管理器开关 `avc_spoof`）
+- [x] UAPI 7（对齐官方 KernelSU 管理器）
+- [x] uname 修正为 `4.14.186-by-sanba`
 - [x] 开放创意工坊
      - [x] BBR加速
      - [x] SUSFS-V2.4.0
@@ -67,32 +73,6 @@ Upstream:
 - [x] 修补bpf
 - [x] 传感器vendor消毒 过 Miscellaneous Check 5（内核层 + [sensor_vendor_fix.sh](#sensor_vendor_fixsh) 用户层）
 - [x] 自动发布到[TG频道](https://t.me/mt6853o)
-
-***
-
-## 刷入后教程
-
-### 1️⃣ 确认内核生效
-```sh
-su -c 'cat /proc/version'
-```
-> 应显示 `4.14.186-by-sanba` + `clang` + 本次构建日期，时间戳不对就是没刷上
-
-### 2️⃣ 传感器 vendor 修复（过 Miscellaneous Check 5）
-```sh
-# 先看计数（>3 就是中招）
-su -c 'dumpsys sensorservice | grep -ci aosp'
-
-# 下载脚本（raw 失败自动切 jsDelivr）并执行
-su -c 'cd /sdcard/Download && { wget -O svf.sh https://raw.githubusercontent.com/HoshinoOVO/OPPO-Realme_kernel_4.14_MT6853/main/sensor_vendor_fix.sh || wget -O svf.sh https://cdn.jsdelivr.net/gh/HoshinoOVO/OPPO-Realme_kernel_4.14_MT6853@main/sensor_vendor_fix.sh; } && wc -c svf.sh && sh svf.sh apply'
-```
-重启后再查一次计数，应为 **0**
-
-### 3️⃣ OTA / 重刷 ROM 后
-```sh
-su -c 'sh /sdcard/Download/svf.sh restore'   # 重启
-```
-然后重新 `apply` 一次
 
 ***
 

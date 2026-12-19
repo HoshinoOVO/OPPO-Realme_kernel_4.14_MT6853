@@ -20,6 +20,7 @@ Android Version: Android 12
 Supported Root Managers:
  - RKSU
  - BakaSU
+ - SukiSU-Nova (builtin, kprobe hooks)
 ***
 
 ## How to Use?
@@ -51,6 +52,11 @@ Upstream:
 This Project:
 - [x] Compatible with the latest [RKSU](https://github.com/rsuntk/KernelSU)
 - [x] Built-in [BakaSU](https://github.com/Baka-SU/BakaSU)
+- [x] Built-in [SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova) (builtin, kprobe hooks, with 4.14 compatibility)
+- [x] SELinux hiding (4.14 port: stock policydb backup + policy query filtering + permissive spoof)
+- [x] AVC log spoofing (SUSFS, manager switch `avc_spoof`)
+- [x] UAPI 7 (aligned with the official KernelSU manager)
+- [x] Fixed uname to `4.14.186-by-sanba`
 - [x] Open Workshop
      - [x] BBR Acceleration
      - [x] SUSFS-V2.4.0
