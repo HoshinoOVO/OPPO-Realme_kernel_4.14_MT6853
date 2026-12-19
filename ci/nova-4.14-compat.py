@@ -18,7 +18,8 @@ SukiSU-Nova 在 Linux 4.14（非 GKI）上的兼容修补。
    两参数签名，4.14 是三参数宏 -> 编译失败。把守卫改回 5.10。
 
 3. include/uapi/supercall.h
-   KERNEL_SU_UAPI_VERSION 6 -> 7（官方 KernelSU 管理器为 UAPI 7，否则提示「需要更新内核」）。
+   KERNEL_SU_UAPI_VERSION 保持 6（不要改成 7：SukiSU-Nova ksud 会做 UAPI 一致性校验，
+   不匹配时 on_post_fs_data 直接跳过 -> 模块不加载、ksud 秒退）。
 
 4. kernel_compat.h 末尾（总 #endif 之前）注入 4.14 缺失符号的兼容层：
    - kvcalloc()                : 4.18+，4.14 只有 kvmalloc_array()
@@ -126,26 +127,28 @@ def inject_shims():
 
 
 def fix_uapi_version():
-    """官方 KernelSU 管理器是 UAPI 7；Nova builtin 仍为 6，管理器会提示「需要更新内核」。
+    """保持 Nova 原生 UAPI 6（不要改成 7）。
 
-    UAPI 7 相对 6 只是新增命令（ksu_check_fastbootd_cmd、UID 策略快照），
-    没有改动既有结构体布局，因此提升版本号是安全的；Nova 未实现的 7 号
-    命令会返回 EOPNOTSUPP，管理器按需降级。
+    SukiSU-Nova 的 ksud（管理器 v3.0.0-r1 等）在 on_post_fs_data() 开头会调用
+    ksucalls::ensure_uapi_version_matched()，比较内核 GET_INFO 返回的 uapi_version
+    与 ksud 自带的 KERNEL_SU_UAPI_VERSION(=6)。不一致时直接 bail + return Ok(())，
+    于是 post-fs-data / services / boot-completed 全部被跳过：
+      - 模块不加载
+      - ksud 进程秒退（看起来像「ksud 死了」）
+    之前为适配官方 KernelSU 管理器（UAPI 7）曾把这里改成 7，导致上述问题，已回退。
     """
     path = KSU_KERNEL / "include/uapi/supercall.h"
     src = read(path)
-    if "KERNEL_SU_UAPI_VERSION, 7" in src:
-        report("include/uapi/supercall.h: UAPI 版本", True, "已是 7，跳过")
+    if "KERNEL_SU_UAPI_VERSION, 6" in src:
+        report("include/uapi/supercall.h: UAPI 版本", True, "保持原生 6（ksud 要求匹配）")
         return
-    pattern = re.compile(r"KERNEL_SU_UAPI_VERSION,\s*6")
+    pattern = re.compile(r"KERNEL_SU_UAPI_VERSION,\s*\d+")
     if not pattern.search(src):
-        report("include/uapi/supercall.h: UAPI 版本", False, "未找到 UAPI 6 定义，Nova 版本可能已变化")
+        report("include/uapi/supercall.h: UAPI 版本", False, "未找到 UAPI 定义，Nova 版本可能已变化")
         return
-    src = pattern.sub("KERNEL_SU_UAPI_VERSION, 7", src, count=1)
+    src = pattern.sub("KERNEL_SU_UAPI_VERSION, 6", src, count=1)
     write(path, src)
-    report("include/uapi/supercall.h: UAPI 6 -> 7", True, "已修改")
-
-
+    report("include/uapi/supercall.h: UAPI 版本", True, "已改回 6")
 
 
 def add_compat_features():
