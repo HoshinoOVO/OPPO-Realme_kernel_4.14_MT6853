@@ -1,4 +1,5 @@
 diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
+index e98728a9c..ec83f9b6d 100644
 --- a/security/selinux/hooks.c
 +++ b/security/selinux/hooks.c
 @@ -31,6 +31,9 @@
@@ -11,32 +12,78 @@ diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
  #include <linux/lsm_hooks.h>
  #include <linux/xattr.h>
  #include <linux/capability.h>
-@@ -6176,6 +6179,24 @@
- 	int error;
- 	char *str = value;
+@@ -3316,6 +3319,23 @@ static int selinux_inode_setxattr(struct dentry *dentry, const char *name,
+ 	if (rc)
+ 		return rc;
  
 +#ifdef CONFIG_KSU
 +	{
 +		extern bool ksu_selinux_hide_compat_enabled;
-+		extern bool ksu_selinux_ctx_is_ksu_added(struct selinux_state *state,
-+							 const char *scon, size_t len);
++		extern int ksu_selinux_ctx_hidden(struct selinux_state *state,
++						  const char *scon, size_t len);
 +
 +		/*
-+		 * 4.14 hiding: app 进程写 /proc/self/attr/current 时，
-+		 * KSU 新增类型（如 u:r:ksu:s0）按不存在处理（EINVAL）。
-+		 * 内核内部的域转换（transive_to_domain）不经过这里。
++		 * 4.14 hiding: app 进程 setxattr("security.selinux") 时，
++		 * KSU 新增类型上下文按不存在处理（EINVAL）。
 +		 */
 +		if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
-+		    size && str && str[0] && str[0] != '\n' &&
-+		    ksu_selinux_ctx_is_ksu_added(&selinux_state, value, size))
++		    value && size &&
++		    ksu_selinux_ctx_hidden(&selinux_state, value, size))
 +			return -EINVAL;
 +	}
 +#endif
 +
- 	/*
- 	 * Basic control over ability to set these attributes at all.
- 	 */
+ 	rc = security_context_to_sid(&selinux_state, value, size, &newsid,
+ 				     GFP_KERNEL);
+ 	if (rc == -EINVAL) {
+@@ -3486,6 +3506,18 @@ static int selinux_inode_setsecurity(struct inode *inode, const char *name,
+ 	if (!value || !size)
+ 		return -EACCES;
+ 
++#ifdef CONFIG_KSU
++	{
++		extern bool ksu_selinux_hide_compat_enabled;
++		extern int ksu_selinux_ctx_hidden(struct selinux_state *state,
++						  const char *scon, size_t len);
++
++		if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
++		    ksu_selinux_ctx_hidden(&selinux_state, value, size))
++			return -EINVAL;
++	}
++#endif
++
+ 	rc = security_context_to_sid(&selinux_state, value, size, &newsid,
+ 				     GFP_KERNEL);
+ 	if (rc)
+@@ -6204,6 +6236,26 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
+ 	if (error)
+ 		return error;
+ 
++#ifdef CONFIG_KSU
++	{
++		extern bool ksu_selinux_hide_compat_enabled;
++		extern int ksu_selinux_ctx_hidden(struct selinux_state *state,
++						  const char *scon, size_t len);
++
++		/*
++		 * 4.14 hiding: app 进程写 /proc/self/attr/* 时，KSU 新增类型（如
++		 * u:r:ksu:s0）按不存在处理（EINVAL）。
++		 * 放在权限检查之后：普通 app 无 SETCURRENT 权限时应在解析前就
++		 * 返回 EACCES（与 stock 一致），避免时序侧信道。
++		 * 内核内部的域转换（transive_to_domain）不经过这里。
++		 */
++		if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
++		    size && str && str[0] && str[0] != '\n' &&
++		    ksu_selinux_ctx_hidden(&selinux_state, value, size))
++			return -EINVAL;
++	}
++#endif
++
+ 	/* Obtain a SID for the context, if one was specified. */
+ 	if (size && str[0] && str[0] != '\n') {
+ 		if (str[size-1] == '\n') {
 diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+index 7882c5b97..ecc26e8e1 100644
 --- a/security/selinux/selinuxfs.c
 +++ b/security/selinux/selinuxfs.c
 @@ -32,6 +32,11 @@
@@ -59,8 +106,8 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
 +extern bool ksu_selinux_hide_compat_enabled;
 +extern char *ksu_stock_policy_buf;
 +extern size_t ksu_stock_policy_len;
-+extern bool ksu_selinux_ctx_is_ksu_added(struct selinux_state *state,
-+					 const char *scon, size_t len);
++extern int ksu_selinux_ctx_hidden(struct selinux_state *state,
++				  const char *scon, size_t len);
 +
 +/*
 + * 4.14 hiding: 对 app 进程（uid >= 10000）过滤涉及 KSU 新增类型的查询，
@@ -71,22 +118,20 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
 +{
 +	if (!ksu_selinux_hide_compat_enabled || current_uid().val < 10000)
 +		return false;
-+	return ksu_selinux_ctx_is_ksu_added(state, scon, strlen(scon)) ||
-+	       ksu_selinux_ctx_is_ksu_added(state, tcon, strlen(tcon));
++	return ksu_selinux_ctx_hidden(state, scon, strlen(scon)) ||
++	       ksu_selinux_ctx_hidden(state, tcon, strlen(tcon));
 +}
 +#endif
 +
  enum sel_inos {
  	SEL_ROOT_INO = 2,
  	SEL_LOAD,	/* load policy */
-@@ -125,9 +151,21 @@
+@@ -125,9 +151,21 @@ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
  	struct selinux_fs_info *fsi = file_inode(filp)->i_sb->s_fs_info;
  	char tmpbuf[TMPBUFLEN];
  	ssize_t length;
 +	int enforcing;
- 
--	length = scnprintf(tmpbuf, TMPBUFLEN, "%d",
--			   enforcing_enabled(fsi->state));
++
 +	enforcing = enforcing_enabled(fsi->state);
 +
 +#ifdef CONFIG_KSU
@@ -98,12 +143,14 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
 +	    current_uid().val >= 10000)
 +		enforcing = 1;
 +#endif
-+
+ 
+-	length = scnprintf(tmpbuf, TMPBUFLEN, "%d",
+-			   enforcing_enabled(fsi->state));
 +	length = scnprintf(tmpbuf, TMPBUFLEN, "%d", enforcing);
  	return simple_read_from_buffer(buf, count, ppos, tmpbuf, length);
  }
  
-@@ -447,6 +485,17 @@
+@@ -447,6 +485,17 @@ static ssize_t sel_read_policy(struct file *filp, char __user *buf,
  	if (ret)
  		goto out;
  
@@ -121,13 +168,13 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
  	ret = simple_read_from_buffer(buf, count, ppos, plm->data, plm->len);
  out:
  	mutex_unlock(&fsi->mutex);
-@@ -604,6 +653,14 @@
+@@ -604,6 +653,14 @@ static ssize_t sel_write_context(struct file *file, char *buf, size_t size)
  	if (length)
  		goto out;
  
 +#ifdef CONFIG_KSU
 +	if (ksu_selinux_hide_compat_enabled && current_uid().val >= 10000 &&
-+	    ksu_selinux_ctx_is_ksu_added(state, buf, size)) {
++	    ksu_selinux_ctx_hidden(state, buf, size)) {
 +		length = -EINVAL;
 +		goto out;
 +	}
@@ -136,7 +183,7 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
  	length = security_context_to_sid(state, buf, size, &sid, GFP_KERNEL);
  	if (length)
  		goto out;
-@@ -730,6 +787,14 @@
+@@ -730,6 +787,14 @@ static ssize_t sel_write_validatetrans(struct file *file,
  	if (sscanf(req, "%s %s %hu %s", oldcon, newcon, &tclass, taskcon) != 4)
  		goto out;
  
@@ -151,7 +198,7 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
  	rc = security_context_str_to_sid(state, oldcon, &osid, GFP_KERNEL);
  	if (rc)
  		goto out;
-@@ -851,6 +916,18 @@
+@@ -851,6 +916,18 @@ static ssize_t sel_write_access(struct file *file, char *buf, size_t size)
  
  	security_compute_av_user(state, ssid, tsid, tclass, &avd);
  
@@ -170,7 +217,7 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
  	length = scnprintf(buf, SIMPLE_TRANSACTION_LIMIT,
  			  "%x %x %x %x %u %x",
  			  avd.allowed, 0xffffffff,
-@@ -901,6 +978,12 @@
+@@ -901,6 +978,12 @@ static ssize_t sel_write_create(struct file *file, char *buf, size_t size)
  	nargs = sscanf(buf, "%s %s %hu %s", scon, tcon, &tclass, namebuf);
  	if (nargs < 3 || nargs > 4)
  		goto out;
@@ -183,7 +230,7 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
  	if (nargs == 4) {
  		/*
  		 * If and when the name of new object to be queried contains
-@@ -997,6 +1080,12 @@
+@@ -997,6 +1080,12 @@ static ssize_t sel_write_relabel(struct file *file, char *buf, size_t size)
  	length = -EINVAL;
  	if (sscanf(buf, "%s %s %hu", scon, tcon, &tclass) != 3)
  		goto out;
@@ -196,7 +243,7 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
  
  	length = security_context_str_to_sid(state, scon, &ssid, GFP_KERNEL);
  	if (length)
-@@ -1123,6 +1212,12 @@
+@@ -1123,6 +1212,12 @@ static ssize_t sel_write_member(struct file *file, char *buf, size_t size)
  	length = -EINVAL;
  	if (sscanf(buf, "%s %s %hu", scon, tcon, &tclass) != 3)
  		goto out;
@@ -210,9 +257,10 @@ diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
  	length = security_context_str_to_sid(state, scon, &ssid, GFP_KERNEL);
  	if (length)
 diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
+index 09488e275..fe2b0b5e7 100644
 --- a/security/selinux/ss/services.c
 +++ b/security/selinux/ss/services.c
-@@ -3744,3 +3744,60 @@
+@@ -3744,3 +3744,76 @@ int security_read_policy(struct selinux_state *state,
  	return 0;
  
  }
@@ -246,30 +294,68 @@ diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
 +}
 +
 +/*
-+ * scon 的 type 是否属于 KSU 应用规则后新增的类型（stock 策略里不存在）。
-+ * 仅用于对 app 进程（uid >= 10000）的查询做过滤，不影响内核内部路径。
++ * 4.14 hiding: 判断上下文里的 type 是否不应向 app 暴露（KSU 新增类型，或未知类型）。
++ * 返回 0 表示 stock 类型（调用方继续走原逻辑）；
++ * 返回非 0 表示调用方应直接返回 -EINVAL（与 stock 对未知类型的行为一致）。
++ *
++ * 只做 type 名字的 symtab 查找，不做完整的 security_context_to_sid 解析，
++ * 使 "u:r:ksu:s0" 与 "u:r:inv:s0" 的耗时基本一致（避免时序侧信道）。
 + */
-+bool ksu_selinux_ctx_is_ksu_added(struct selinux_state *state,
-+				  const char *scon, size_t len)
++int ksu_selinux_ctx_hidden(struct selinux_state *state, const char *scon, size_t len)
 +{
 +	char tmp[256];
-+	u32 sid, type;
-+	struct context *ctx;
++	char *type, *end;
++	struct type_datum *td;
++	int hidden = 0;
 +
 +	if (!ksu_selinux_stock_type_nprim || !scon || !len || len >= sizeof(tmp))
-+		return false;
++		return 0;
 +	memcpy(tmp, scon, len);
 +	tmp[len] = '\0';
 +	if (tmp[len - 1] == '\n')
 +		tmp[len - 1] = '\0';
-+	if (security_context_str_to_sid(state, tmp, &sid, GFP_KERNEL))
-+		return false;
-+	read_lock(&state->ss->policy_rwlock);
-+	ctx = sidtab_search(state->ss->sidtab, sid);
-+	type = ctx ? ctx->type : 0;
-+	read_unlock(&state->ss->policy_rwlock);
++
++	/* 取 "user:role:type[:level]" 中的 type 字段 */
++	type = strchr(tmp, ':');
 +	if (!type)
-+		return false;
-+	return type > ksu_selinux_stock_type_nprim;
++		return 0;
++	type = strchr(type + 1, ':');
++	if (!type)
++		return 0;
++	type++;
++	end = strchr(type, ':');
++	if (end)
++		*end = '\0';
++	if (!*type)
++		return 0;
++
++	read_lock(&state->ss->policy_rwlock);
++	td = hashtab_search(state->ss->policydb.p_types.table, type);
++	if (!td || td->value > ksu_selinux_stock_type_nprim)
++		hidden = 1;
++	read_unlock(&state->ss->policy_rwlock);
++	return hidden;
 +}
 +#endif /* CONFIG_KSU */
+diff --git a/security/selinux/ss/status.c b/security/selinux/ss/status.c
+index a121de45a..d2abc1aef 100644
+--- a/security/selinux/ss/status.c
++++ b/security/selinux/ss/status.c
+@@ -117,6 +117,17 @@ void selinux_status_update_policyload(struct selinux_state *state,
+ 		status->sequence++;
+ 		smp_wmb();
+ 
++#ifdef CONFIG_KSU
++		/*
++		 * 4.14 hiding: KernelSU 4.14 分支的 reset_avc_cache(0) 会以 seqno=0
++		 * 调用这里，使 status.policyload=0 与 /sys/fs/selinux/access 返回的
++		 * avd.seqno(=latest_granting) 不一致（seqno 分裂侧信道）。
++		 * 用 latest_granting 兜底，与 stock 行为保持一致。
++		 */
++		if (seqno == 0)
++			seqno = state->ss->latest_granting;
++#endif
++
+ 		status->policyload = seqno;
+ 		status->deny_unknown = !security_get_allow_unknown(state);
+ 
