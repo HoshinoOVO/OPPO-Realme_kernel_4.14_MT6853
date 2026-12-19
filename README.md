@@ -57,10 +57,8 @@ Upstream:
 - [x] 适配最新版[RKSU](https://github.com/rsuntk/KernelSU)
 - [x] 内置[BakaSU](https://github.com/Baka-SU/BakaSU)
 - [x] 内置 [SukiSU-Nova](https://github.com/SukiSU-Nova/SukiSU-Nova)（builtin，kprobe 挂钩，已做 4.14 兼容适配）
-- [x] SELinux 隐藏（4.14 适配：stock policydb 备份 + 策略查询过滤 + permissive 状态伪装）
-- [x] AVC 日志欺骗（SUSFS，管理器开关 `avc_spoof`）
-- [x] UAPI 7（对齐官方 KernelSU 管理器）
-- [x] uname 修正为 `4.14.186-by-sanba`
+- [x] SELinux 隐藏
+- [x] AVC 日志欺骗
 - [x] 开放创意工坊
      - [x] BBR加速
      - [x] SUSFS-V2.4.0
